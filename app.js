@@ -6,7 +6,7 @@
 const CFG = {
   clientId: '22e9522c-91ea-4acc-a6f5-cbdc12d2ec32', tenant: '4668ca49-87a6-4c6e-86df-06edd8b9847d',
   host: 'sia91.sharepoint.com', sitePath: '/sites/SIA', libraryUrl: '/Documents%20partages',
-  folder: "12-Outils de travail/-Feuille d'heures", annee: 2027, version: '1.0.3'
+  folder: "12-Outils de travail/-Feuille d'heures", annee: 2027, version: '1.1.0'
 };
 const SC_FILES = ['Files.ReadWrite.All', 'Sites.Read.All', 'User.Read'];
 const SC_CAL = ['Calendars.Read'];
@@ -301,6 +301,7 @@ function ecranConnexion() {
 function navBar() {
   const v = [['semaine', 'Ma semaine']];
   if ((S.reg.acces || []).includes(S.moi.code)) v.push(['equipe', 'Équipe']);
+  v.push(['chantier', 'Par chantier'], ['personne', 'Par personne']);
   if ((S.reg.admins || []).includes(S.moi.code)) v.push(['reglages', 'Réglages']);
   $('#nav').innerHTML = v.map(([k, t]) => `<button class="${S.vue === k ? 'on' : ''}" data-a="vue" data-v="${k}">${t}</button>`).join('');
   $('#moi').innerHTML = `<span class="pas">${esc(S.moi.code)} · ${esc(S.moi.nom)}</span><button data-a="logout">Déconnexion</button>`;
@@ -309,6 +310,8 @@ function afficher() {
   navBar();
   if (S.vue === 'equipe') return vueEquipe();
   if (S.vue === 'reglages') return vueReglages();
+  if (S.vue === 'chantier') return vueChantier().catch(e => afficherErreur(esc(e.message)));
+  if (S.vue === 'personne') return vuePersonne().catch(e => afficherErreur(esc(e.message)));
   vueSemaine();
 }
 function optionsAff(sel, avecX) {
@@ -364,7 +367,7 @@ function vueSemaine() {
 
 /* ---------------- actions ---------------- */
 document.addEventListener('click', async ev => {
-  const b = ev.target.closest('[data-a]'); if (!b || b.tagName === 'SELECT') return;
+  const b = ev.target.closest('[data-a]'); if (!b || b.tagName === 'SELECT' || b.tagName === 'INPUT') return;
   const a = b.dataset.a;
   if (a === 'login') return S.msal.loginRedirect({ scopes: SC_FILES, prompt: 'select_account' });
   if (a === 'logout') { localStorage.removeItem('heures-drive'); return S.msal.logoutRedirect({ account: S.account }); }
@@ -382,10 +385,19 @@ document.addEventListener('click', async ev => {
   if (a === 'cal-retry') { localStorage.removeItem('heures-cal-tente'); localStorage.removeItem('heures-cal-refus'); sessionStorage.removeItem('heures-redir-' + SC_CAL[0]); localStorage.setItem('heures-cal-demande', '1'); return S.msal.acquireTokenRedirect({ scopes: SC_CAL, account: S.account }); }
   if (a === 'eq-sem') { S.eqLundi = addD(S.eqLundi, +b.dataset.d); S.equipe = null; return vueEquipe(); }
   if (a === 'reg-save') return sauverReglages();
+  if (a === 'eq-ouvrir') { S.eqOuvert = S.eqOuvert === b.dataset.v ? null : b.dataset.v; return vueEquipe(); }
+  if (a === 'recharger') { S.equipe = null; return S.vue === 'chantier' ? vueChantier(true) : vuePersonne(true); }
+  if (a === 'ch-mode') { S.ch.mode = b.dataset.v; return vueChantier(); }
+  if (a === 'ch-ouvrir') { S.vue = 'chantier'; S.ch = S.ch || { per: 'annee', mois: new Date().getMonth() }; S.ch.mode = 'une'; S.ch.aff = b.dataset.v; navBar(); return vueChantier(); }
+  if (a === 'ch-per') { S.ch.per = b.dataset.v; return vueChantier(); }
+  if (a === 'pe-per') { S.pe.per = b.dataset.v; return vuePersonne(); }
+  if (a === 'pe-qui') { S.pe.qui = b.dataset.v; return vuePersonne(); }
   if (a === 'fermer') return fermerModal();
 });
 document.addEventListener('change', ev => {
   const s = ev.target; if (!s.dataset || !s.dataset.a) return;
+  const da = s.dataset.a;
+  if (/^(ch|pe)-(mois|s1|s2)$/.test(da)) { const o = da[0] === 'c' ? S.ch : S.pe; o[da.slice(3)] = s.value; return da[0] === 'c' ? vueChantier() : vuePersonne(); }
   const sem = S.data && semData();
   if (s.dataset.a === 'aff') { const st = sem.ev[s.dataset.id] || (sem.ev[s.dataset.id] = {}); if (!s.value) return; st.aff = s.value; majInstantane(true); vueSemaine(); }
   if (s.dataset.a === 'mis') {
@@ -433,14 +445,16 @@ async function vueEquipe() {
   const k = iso(S.eqLundi), w = semIso(S.eqLundi), ven = addD(S.eqLundi, 4);
   let h = `<div class="barre"><div class="carte sem"><button class="fl" data-a="eq-sem" data-d="-7" aria-label="Semaine précédente">‹</button><div class="t"><b>Semaine ${pad(w)}</b><span>du ${dFr(S.eqLundi)} au ${dFr(ven)}/${ven.getFullYear()}</span></div><button class="fl" data-a="eq-sem" data-d="7" aria-label="Semaine suivante">›</button></div>
     <div class="actions"><button class="btn v" data-a="export">⤓ Extraire en Excel (${CFG.annee})</button></div></div>
-    <div class="carte bloc"><h2>Où en est chacun</h2><p class="s">Heures comptées (rendez-vous avec affaire + ajouts à la main) / objectif hebdomadaire.</p>
+    <div class="carte bloc"><h2>Où en est chacun</h2><p class="s">Heures comptées (rendez-vous avec affaire + ajouts à la main) / objectif hebdomadaire. Clic sur une personne pour voir ce qu'elle a rempli.</p>
     <table class="t"><thead><tr><th>Personne</th><th class="cache-m">Heures / objectif</th><th>Total</th><th>État</th><th class="cache-m">Sans affaire</th><th class="cache-m">Dernière mise à jour</th></tr></thead><tbody>`;
   for (const p of S.reg.personnes) {
     const d = S.equipe[p.code], s = d && d.sem && d.sem[k];
     const tot = s ? (s.tot || 0) : 0, obj = +p.obj || 0, pc = obj ? Math.min(100, Math.round(tot / obj * 100)) : 0;
     const etat = !s ? ['Pas ouverte', 'e-rien'] : s.val ? ['Validée', 'e-ok'] : (s.nTodo || tot < obj) ? ['À compléter', 'e-todo'] : ['En cours', 'e-cours'];
     const col = etat[1] === 'e-ok' ? '#96C11F' : etat[1] === 'e-todo' ? '#E8912D' : '#009FE3';
-    h += `<tr><td><b>${esc(p.code)}</b> <span class="cache-m" style="color:#4A5D70">${esc(p.nom)}</span></td><td class="cache-m"><div class="prog"><i style="width:${pc}%;background:${col}"></i></div></td><td><b>${fh(tot)}</b> / ${obj} h</td><td><span class="etat ${etat[1]}">${etat[0]}</span></td><td class="cache-m">${s && s.nTodo ? s.nTodo : '–'}</td><td class="cache-m" style="font-size:12px;color:#4A5D70">${d && d.maj ? new Date(d.maj).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '–'}</td></tr>`;
+    const ouvert = S.eqOuvert === p.code;
+    h += `<tr class="cliq ${ouvert ? 'ouv' : ''}" data-a="eq-ouvrir" data-v="${esc(p.code)}"><td><span class="fl2">${ouvert ? '▾' : '▸'}</span> <b>${esc(p.code)}</b> <span class="cache-m" style="color:#4A5D70">${esc(p.nom)}</span></td><td class="cache-m"><div class="prog"><i style="width:${pc}%;background:${col}"></i></div></td><td><b>${fh(tot)}</b> / ${obj} h</td><td><span class="etat ${etat[1]}">${etat[0]}</span></td><td class="cache-m">${s && s.nTodo ? s.nTodo : '–'}</td><td class="cache-m" style="font-size:12px;color:#4A5D70">${d && d.maj ? new Date(d.maj).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '–'}</td></tr>`;
+    if (ouvert) h += `<tr class="detail"><td colspan="6">${detailSemaine(d, k)}</td></tr>`;
   }
   h += `</tbody></table></div>`;
   rendu(h);
@@ -477,16 +491,17 @@ async function exporterExcel() {
   const pc = wb.addWorksheet('Par chantier', { views: [{ showGridLines: false, state: 'frozen', ySplit: 5 }] });
   entete(pc, 'Par chantier', 'Heures par affaire et par personne · ' + CFG.annee);
   const mois = ['janv', 'févr', 'mars', 'avr', 'mai', 'juin', 'juil', 'août', 'sept', 'oct', 'nov', 'déc'];
-  const cols = ['Affaire', 'Projet (client)', ...S.reg.personnes.map(p => p.code), 'Total', 'Soit en jours (7,8 h)', ...mois];
+  const cols = ['Affaire', 'Projet (client)', ...S.reg.personnes.map(p => p.code), 'Total', '% (affaires)', ...mois];
   const rP = pc.getRow(5); cols.forEach((c, i) => rP.getCell(2 + i).value = c); ligneTitre(rP);
   const parAff = new Map();
   for (const x of toutes) { const o = parAff.get(x.aff) || { p: {}, m: Array(12).fill(0), t: 0 }; o.p[x.p] = (o.p[x.p] || 0) + x.h; o.m[x.dt.getMonth()] += x.h; o.t += x.h; parAff.set(x.aff, o); }
+  const totAffX = [...parAff.entries()].filter(([k]) => estAffaire(k)).reduce((x, [, o]) => x + o.t, 0);
   let rr = 6;
   for (const [num, o] of [...parAff.entries()].sort((a, b) => (estCode(a[0]) - estCode(b[0])) || a[0].localeCompare(b[0]))) {
     const a = S.aff.get(num) || { num, nom: '', client: '' }; const r = pc.getRow(rr++);
     r.getCell(2).value = libAff(num); r.getCell(3).value = a.nom ? a.nom + (a.client ? '  (' + a.client + ')' : '') : '';
     S.reg.personnes.forEach((p, i) => { r.getCell(4 + i).value = o.p[p.code] || null; });
-    const n = S.reg.personnes.length; r.getCell(4 + n).value = o.t; r.getCell(4 + n).font = { ...F, bold: true }; r.getCell(5 + n).value = Math.round(o.t / 7.8 * 10) / 10;
+    const n = S.reg.personnes.length; r.getCell(4 + n).value = o.t; r.getCell(4 + n).font = { ...F, bold: true }; r.getCell(5 + n).value = estAffaire(num) && totAffX ? o.t / totAffX : null; r.getCell(5 + n).numFmt = '0%';
     o.m.forEach((v, i) => r.getCell(6 + n + i).value = v || null);
     r.eachCell(c => { if (!c.font || !c.font.bold) c.font = F; }); if ((rr % 2) === 0) r.eachCell(c => c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BC } });
   }
@@ -560,6 +575,142 @@ async function sauverReglages() {
     await ecrireJson('reglages.json', R); S.reg = R; S.aff = affaires(); S.moi = R.personnes.find(p => p.code === S.moi.code) || S.moi;
     toast('Réglages enregistrés'); afficher();
   } catch (e) { toast('Erreur : ' + e.message); }
+}
+
+/* ---------------- récaps : Par chantier / Par personne (tout le monde) ---------------- */
+const COUL = { SBE: '#2F6FD6', JFA: '#9A6F0A', MVR: '#3E9A4F', NPO: '#7E4CC9', FDR: '#C9651A', MLR: '#1F8A8A', VDS: '#C23F80' };
+const coul = c => COUL[c] || '#004F9F';
+const MOIS = ['janv', 'févr', 'mars', 'avr', 'mai', 'juin', 'juil', 'août', 'sept', 'oct', 'nov', 'déc'];
+const fN = h => h ? (Math.round(h * 10) / 10).toString().replace('.', ',') : '–';
+const estAffaire = num => /^CH\d/i.test(num || '');
+async function donneesAnnee(forcer) {
+  if (!S.tous || forcer) { rendu('<div class="vide">Lecture des feuilles d\'heures de l\'équipe…</div>'); S.tous = await chargerTous(); S.tousAt = Date.now(); }
+  const L = [];
+  for (const p of S.reg.personnes) { const d = S.tous[p.code]; if (!d) continue; for (const s of Object.values(d.sem || {})) for (const x of (s.lignes || [])) { if (!x.aff || x.aff === 'x') continue; const dt = parseD(x.d); if (dt.getFullYear() !== CFG.annee) continue; L.push({ ...x, p: p.code, dt, w: semIso(dt), m: dt.getMonth() }); } }
+  return L;
+}
+function semainesAnnee() { const out = []; let l = lundiDe(new Date(CFG.annee, 0, 1)); while (l.getFullYear() <= CFG.annee) { const w = semIso(l); out.push({ l, w }); l = addD(l, 7); } return out; }
+function barre(pc, col) { return `<div class="prog"><i style="width:${Math.max(0, Math.min(100, pc))}%;background:${col}"></i></div>`; }
+function kpis(items) { return `<div class="kpis">${items.map(([t, v, c]) => `<div class="carte kpi2 ${c || ''}"><small>${t}</small><b>${v}</b></div>`).join('')}</div>`; }
+function choixPeriode(P, pre) {
+  const mm = MOIS.map((m, i) => `<option value="${i}" ${+P.mois === i ? 'selected' : ''}>${m}</option>`).join('');
+  return `<div class="per"><b>Période</b>
+    ${['annee', 'mois', 'sem'].map(k => `<button class="pill ${P.per === k ? 'on' : ''}" data-a="${pre}-per" data-v="${k}">${{ annee: 'Année ' + CFG.annee, mois: 'Mois', sem: 'Semaines' }[k]}</button>`).join('')}
+    ${P.per === 'mois' ? `<select data-a="${pre}-mois" aria-label="Mois">${mm}</select>` : ''}
+    ${P.per === 'sem' ? `<label>de S<input type="number" min="1" max="53" data-a="${pre}-s1" value="${P.s1 || ''}"></label><label>à S<input type="number" min="1" max="53" data-a="${pre}-s2" value="${P.s2 || ''}"></label>` : ''}
+    <button class="btn s" data-a="recharger" style="margin-left:auto">↻ Actualiser</button></div>`;
+}
+function dansPeriode(x, P) {
+  if (P.per === 'mois') return x.m === +P.mois;
+  if (P.per === 'sem') { const a = +P.s1 || 1, b = +P.s2 || 53; return x.w >= Math.min(a, b) && x.w <= Math.max(a, b) && !(x.w >= 52 && x.m === 0); }
+  return true;
+}
+function nbSemPeriode(P) {
+  const auj = new Date(); let n = 0;
+  for (const { l } of semainesAnnee()) {
+    const ven = addD(l, 4); if (l > auj) break;
+    const x = { w: semIso(l), m: (l.getFullYear() < CFG.annee ? ven : l).getMonth() };
+    if (dansPeriode(x, P)) n++;
+  }
+  return n;
+}
+
+/* ---- Par chantier ---- */
+async function vueChantier(forcer) {
+  const L = await donneesAnnee(forcer);
+  const C = S.ch || (S.ch = { mode: 'une', aff: '', per: 'annee', mois: new Date().getMonth(), s1: '', s2: '' });
+  let h = `<div class="barre"><button class="pill grand ${C.mode === 'une' ? 'on' : ''}" data-a="ch-mode" data-v="une">Une affaire</button><button class="pill grand ${C.mode === 'toutes' ? 'on' : ''}" data-a="ch-mode" data-v="toutes">Toutes les affaires (cumul)</button></div>`;
+  if (C.mode === 'toutes') {
+    const Lp = L.filter(x => dansPeriode(x, C)); const M = new Map();
+    for (const x of Lp) { const o = M.get(x.aff) || { p: {}, t: 0 }; o.p[x.p] = (o.p[x.p] || 0) + x.h; o.t += x.h; M.set(x.aff, o); }
+    const totAff = [...M.entries()].filter(([k]) => estAffaire(k)).reduce((s, [, o]) => s + o.t, 0);
+    const lignes = [...M.entries()].sort((a, b) => (estAffaire(b[0]) - estAffaire(a[0])) || b[1].t - a[1].t);
+    const maxT = Math.max(1, ...lignes.map(([, o]) => o.t));
+    h += choixPeriode(C, 'ch') + `<div class="carte tab-scroll"><table class="t cumul"><thead><tr><th>Affaire</th>${S.reg.personnes.map(p => `<th class="c">${p.code}</th>`).join('')}<th class="c">Total</th><th class="c">%</th><th style="min-width:140px"></th></tr></thead><tbody>`;
+    let trait = false;
+    for (const [num, o] of lignes) {
+      const aff = estAffaire(num);
+      if (!aff && !trait) { trait = true; h += `<tr class="sep"><td colspan="${S.reg.personnes.length + 4}">Hors affaire (non compté dans le %)</td></tr>`; }
+      h += `<tr class="${aff ? 'cliq' : 'gris'}" ${aff ? `data-a="ch-ouvrir" data-v="${esc(num)}"` : ''}><td><b>${esc(libAff(num))}</b></td>${S.reg.personnes.map(p => `<td class="c">${fN(o.p[p.code])}</td>`).join('')}<td class="c"><b>${fN(o.t)} h</b></td><td class="c">${aff && totAff ? Math.round(o.t / totAff * 100) + ' %' : ''}</td><td>${barre(o.t / maxT * 100, aff ? '#009FE3' : '#B8C2CC')}</td></tr>`;
+    }
+    if (!lignes.length) h += `<tr><td colspan="${S.reg.personnes.length + 4}" style="color:#4A5D70">Aucune heure sur cette période.</td></tr>`;
+    h += `</tbody></table></div><p class="note">Clic sur une affaire pour son détail. Heures comptées à partir du 01/01/${CFG.annee}.</p>`;
+    return rendu(h);
+  }
+  /* une affaire */
+  const avecH = new Map(); for (const x of L) avecH.set(x.aff, (avecH.get(x.aff) || 0) + x.h);
+  const opts = [...S.aff.values()].filter(a => estAffaire(a.num)).sort((a, b) => (avecH.get(b.num) || 0) - (avecH.get(a.num) || 0) || b.num.localeCompare(a.num));
+  if (!C.aff) C.aff = (opts[0] || {}).num || '';
+  const a = S.aff.get(C.aff) || { num: C.aff };
+  h += `<div class="carte bloc"><label class="lab" for="ch-aff">Affaire (tape un n°, un nom ou un client)</label>
+    <input id="ch-aff" list="ch-liste" class="gros" value="${esc(libAff(C.aff))}" autocomplete="off"><datalist id="ch-liste">${opts.map(o => `<option value="${esc(libAff(o.num))}">${esc(o.client || '')}${avecH.get(o.num) ? ' · ' + fN(avecH.get(o.num)) + ' h' : ''}</option>`).join('')}</datalist>
+    <div class="infos"><div><small>Client</small><b>${esc(a.client || '–')}</b></div><div><small>Référent</small><b>${esc(a.ref || '–')}</b></div><div><small>Entreprise</small><b>${esc(a.ent || '–')}</b></div><div><small>Facturation</small><b>${esc(a.fact || '–')}</b></div></div></div>`;
+  h += choixPeriode(C, 'ch');
+  const La = L.filter(x => x.aff === C.aff), Lp = La.filter(x => dansPeriode(x, C));
+  const tP = Lp.reduce((s, x) => s + x.h, 0), tA = La.reduce((s, x) => s + x.h, 0);
+  const parP = {}; Lp.forEach(x => parP[x.p] = (parP[x.p] || 0) + x.h);
+  const parM = {}; Lp.forEach(x => { const k = x.mis || 'Non renseigné'; parM[k] = (parM[k] || 0) + x.h; });
+  h += kpis([['Heures sur la période', fN(tP) + ' h'], ['Soit en jours (7,8 h)', fN(Math.round(tP / 7.8 * 10) / 10) + ' j'], ['Personnes impliquées', Object.keys(parP).length], ['Heures sur l\'année', fN(tA) + ' h']]);
+  const maxP = Math.max(1, ...Object.values(parP)), maxM = Math.max(1, ...Object.values(parM));
+  h += `<div class="deux"><div class="carte bloc"><h2>Par personne <small>(période choisie)</small></h2><div class="lignes">${S.reg.personnes.map(p => `<div class="lg"><span class="tag" style="background:${coul(p.code)}">${p.code}</span><b>${fN(parP[p.code])}</b><span class="pc">${parP[p.code] && tP ? Math.round(parP[p.code] / tP * 100) + ' %' : '–'}</span>${barre((parP[p.code] || 0) / maxP * 100, coul(p.code))}</div>`).join('')}</div></div>
+    <div class="carte bloc"><h2 style="color:#0E7C8C">Par type de mission <small>(période choisie)</small></h2><div class="lignes">${Object.entries(parM).sort((x, y) => y[1] - x[1]).map(([m, v]) => `<div class="lg m"><span>${esc(m)}</span><b>${fN(v)} h</b>${barre(v / maxM * 100, '#129BAF')}</div>`).join('') || '<p class="note">Aucune heure.</p>'}</div></div></div>`;
+  /* détail par semaine */
+  const sems = semainesAnnee(); const auj = semIso(new Date());
+  const cell = (p, w) => La.filter(x => (!p || x.p === p) && x.w === w && !(w >= 52 && x.m === 0)).reduce((s, x) => s + x.h, 0);
+  const hors = w => !dansPeriode({ w, m: -1 }, C.per === 'mois' ? { per: 'annee' } : C) || (C.per === 'mois' && !La.some(x => x.w === w && x.m === +C.mois) && !sems.some(s => s.w === w && (s.l.getMonth() === +C.mois || addD(s.l, 4).getMonth() === +C.mois)));
+  h += `<div class="carte bloc tab-scroll"><h2>Détail par semaine <small>pour la facturation · grisé = hors période choisie</small></h2><table class="t sgrille"><thead><tr><th></th>${sems.map(s => `<th class="c ${hors(s.w) ? 'hp' : ''}">S${s.w}</th>`).join('')}<th class="c">Total</th></tr></thead><tbody>`;
+  for (const p of S.reg.personnes.concat([{ code: '' }])) {
+    const tot = p.code ? Lp.filter(x => x.p === p.code).reduce((s, x) => s + x.h, 0) : tP;
+    h += `<tr class="${p.code ? '' : 'tot'}"><th>${p.code || 'Total'}</th>${sems.map(s => { const v = cell(p.code, s.w); return `<td class="c ${hors(s.w) ? 'hp' : v ? 'v' : ''}">${v ? fN(v) : '·'}</td>`; }).join('')}<td class="c"><b>${fN(tot)}</b></td></tr>`;
+  }
+  h += `</tbody></table></div>`;
+  /* par mois */
+  h += `<div class="carte bloc tab-scroll"><h2>Détail par mois <small>(toute l'année)</small></h2><table class="t sgrille"><thead><tr><th></th>${MOIS.map(m => `<th class="c">${m}</th>`).join('')}<th class="c">Total</th></tr></thead><tbody>`;
+  for (const p of S.reg.personnes.concat([{ code: '' }])) {
+    const Lx = La.filter(x => !p.code || x.p === p.code);
+    h += `<tr class="${p.code ? '' : 'tot'}"><th>${p.code || 'Total'}</th>${MOIS.map((m, i) => { const v = Lx.filter(x => x.m === i).reduce((s, x) => s + x.h, 0); return `<td class="c ${v ? 'v' : ''}">${v ? fN(v) : '·'}</td>`; }).join('')}<td class="c"><b>${fN(Lx.reduce((s, x) => s + x.h, 0))}</b></td></tr>`;
+  }
+  h += `</tbody></table></div>`;
+  rendu(h);
+  const inp = $('#ch-aff');
+  inp.onchange = () => { const v = inp.value.trim(); const m = /^(CH\s*\d+)/i.exec(v); const num = m ? 'CH' + m[1].replace(/\D/g, '').padStart(4, '0') : ([...S.aff.values()].find(o => norm(o.nom + ' ' + o.client).includes(norm(v))) || {}).num; if (num && S.aff.has(num)) { C.aff = num; vueChantier(); } else toast('Affaire introuvable'); };
+  inp.onfocus = () => inp.select();
+}
+
+/* ---- Par personne ---- */
+async function vuePersonne(forcer) {
+  const L = await donneesAnnee(forcer);
+  const P = S.pe || (S.pe = { qui: S.moi.code, per: 'annee', mois: new Date().getMonth(), s1: '', s2: '' });
+  const pers = S.reg.personnes.find(p => p.code === P.qui) || S.moi;
+  let h = `<div class="carte bloc per"><b>Personne</b>${S.reg.personnes.map(p => `<button class="pill" style="border-color:${coul(p.code)};${p.code === P.qui ? `background:${coul(p.code)};color:#fff` : `color:${coul(p.code)}`}" data-a="pe-qui" data-v="${p.code}">${p.code}</button>`).join('')}</div>`;
+  h += choixPeriode(P, 'pe');
+  const Lq = L.filter(x => x.p === P.qui), Lp = Lq.filter(x => dansPeriode(x, P));
+  const tot = Lp.reduce((s, x) => s + x.h, 0), tAff = Lp.filter(x => estAffaire(x.aff)).reduce((s, x) => s + x.h, 0);
+  const obj = (+pers.obj || 0) * nbSemPeriode(P), ec = Math.round((tot - obj) * 10) / 10;
+  h += kpis([['Heures saisies', fN(tot) + ' h'], ['Objectif sur la période', fN(obj) + ' h', ''], ['Écart', (ec > 0 ? '+' : '') + (ec ? fN(ec) : '0') + ' h', ec < 0 ? 'orange' : 'vert'], ['Temps sur affaires', tot ? Math.round(tAff / tot * 100) + ' %' : '–', 'vert']]);
+  const parA = {}; Lp.forEach(x => parA[x.aff] = (parA[x.aff] || 0) + x.h);
+  const ent = Object.entries(parA).sort((a, b) => b[1] - a[1]), maxA = Math.max(1, ...ent.map(e => e[1]));
+  const ligneA = ([num, v], gris) => `<div class="lg a ${gris ? '' : 'cliq'}" ${gris ? '' : `data-a="ch-ouvrir" data-v="${esc(num)}"`}><span>${esc(libAff(num))}</span><b>${fN(v)} h</b><span class="pc">${tot ? Math.round(v / tot * 100) + ' %' : ''}</span>${barre(v / maxA * 100, gris ? '#B8C2CC' : coul(P.qui))}</div>`;
+  const parMis = {}; Lp.forEach(x => { const k = x.mis || 'Non renseigné'; parMis[k] = (parMis[k] || 0) + x.h; });
+  const maxMi = Math.max(1, ...Object.values(parMis));
+  const parMois = MOIS.map((m, i) => Lq.filter(x => x.m === i).reduce((s, x) => s + x.h, 0));
+  const objMois = MOIS.map((m, i) => (+pers.obj || 0) * nbSemPeriode({ per: 'mois', mois: i }));
+  const maxMo = Math.max(1, ...parMois, ...objMois);
+  h += `<div class="deux"><div class="carte bloc"><h2>Par affaire</h2><div class="lignes">${ent.filter(e => estAffaire(e[0])).map(e => ligneA(e, false)).join('') || '<p class="note">Aucune heure sur affaire.</p>'}</div>
+      <h2 style="margin-top:14px;font-size:14px;color:#4A5D70">Hors affaire</h2><div class="lignes">${ent.filter(e => !estAffaire(e[0])).map(e => ligneA(e, true)).join('') || '<p class="note">–</p>'}</div></div>
+    <div><div class="carte bloc"><h2>Par mois <small>heures saisies · trait = objectif</small></h2><div class="histo">${parMois.map((v, i) => `<div class="col"><small>${v ? fN(v) : ''}</small><div class="bar" style="height:${Math.round(v / maxMo * 120)}px;background:${v ? coul(P.qui) : 'transparent'}"></div><div class="obj" style="bottom:${Math.round(objMois[i] / maxMo * 120) + 18}px;${objMois[i] ? '' : 'display:none'}"></div><span>${MOIS[i]}</span></div>`).join('')}</div></div>
+    <div class="carte bloc" style="margin-top:14px"><h2 style="color:#0E7C8C">Par type de mission</h2><div class="lignes">${Object.entries(parMis).sort((a, b) => b[1] - a[1]).map(([m, v]) => `<div class="lg m"><span>${esc(m)}</span><b>${fN(v)} h</b>${barre(v / maxMi * 100, '#129BAF')}</div>`).join('') || '<p class="note">Aucune heure.</p>'}</div></div></div></div>
+    <p class="note">Objectif = ${pers.obj || 0} h × semaines écoulées de la période. Heures comptées à partir du 01/01/${CFG.annee}. Clic sur une affaire → Par chantier.</p>`;
+  rendu(h);
+}
+
+/* ---- détail d'une personne dans Équipe ---- */
+function detailSemaine(d, k) {
+  const s = d && d.sem && d.sem[k];
+  if (!s || !(s.lignes || []).length) return '<div class="det vide2">Rien de rempli cette semaine.</div>';
+  const l0 = parseD(k);
+  return `<div class="det">${JOURS.map((j, i) => { const iso0 = iso(addD(l0, i)); const ls = s.lignes.filter(x => x.d === iso0); const t = ls.reduce((a, x) => a + x.h, 0);
+    return `<div><div class="dj"><span>${JC[i]} ${addD(l0, i).getDate()}</span><b>${fh(t)}</b></div>${ls.map(x => `<div class="dl ${x.src === 'conge' ? 'conge' : x.src === 'main' ? 'man' : x.ok ? 'ok' : ''}"><div><b>${esc(estAffaire(x.aff) ? x.aff : x.aff)}</b><b>${fh(x.h)}</b></div><span>${esc(x.com || '')}${x.mis ? ' · ' + esc(x.mis) : ''}${x.src === 'main' ? ' · ajout à la main' : ''}</span></div>`).join('') || '<div class="dl vide2">–</div>'}</div>`; }).join('')}</div>${s.nTodo ? `<div class="note" style="color:#8A4B00">${s.nTodo} rendez-vous sans affaire (non comptés)</div>` : ''}`;
 }
 
 boot().catch(e => { console.error(e); afficherErreur(esc(e.message || e)); });
