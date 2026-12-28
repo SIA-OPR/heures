@@ -6,7 +6,7 @@
 const CFG = {
   clientId: '22e9522c-91ea-4acc-a6f5-cbdc12d2ec32', tenant: '4668ca49-87a6-4c6e-86df-06edd8b9847d',
   host: 'sia91.sharepoint.com', sitePath: '/sites/SIA', libraryUrl: '/Documents%20partages',
-  folder: "12-Outils de travail/-Feuille d'heures", annee: 2027, version: '1.1.0'
+  folder: "12-Outils de travail/-Feuille d'heures", annee: 2027, version: '1.1.1'
 };
 const SC_FILES = ['Files.ReadWrite.All', 'Sites.Read.All', 'User.Read'];
 const SC_CAL = ['Calendars.Read'];
@@ -409,23 +409,44 @@ document.addEventListener('change', ev => {
 });
 function fermerModal() { $('#modal').hidden = true; $('#modal').innerHTML = ''; }
 function choisirAffaire(st) {
-  $('#modal').innerHTML = `<div class="boite"><h2>Changer l'affaire</h2><label for="f-aff">Affaire</label><select id="f-aff">${optionsAff(st.aff || '', true)}</select><div class="bas"><button class="btn s" data-a="fermer">Annuler</button><button class="btn p s" id="f-ok">Enregistrer</button></div></div>`;
-  $('#modal').hidden = false;
-  $('#f-ok').onclick = () => { const v = $('#f-aff').value; if (v) st.aff = v; else delete st.aff; fermerModal(); majInstantane(true); vueSemaine(); };
+  $('#modal').innerHTML = `<div class="boite"><h2>Changer l'affaire</h2><label for="f-aff">Affaire (n°, nom, client ou code)</label>${champAff('f-aff', st.aff || '', true)}<div class="bas"><button class="btn s" data-a="fermer">Annuler</button><button class="btn p s" id="f-ok">Enregistrer</button></div></div>`;
+  $('#modal').hidden = false; suivreAff('f-aff');
+  $('#f-ok').onclick = () => { const v = lireAff($('#f-aff').value); if (v === null) return toast('Affaire non trouvée'); if (v) st.aff = v; else delete st.aff; fermerModal(); majInstantane(true); vueSemaine(); };
+}
+
+/* champ affaire avec recherche : « 210 », « CH210 », « CH0210 », un nom, un client ou un code (Interne, Congés payés…) */
+function champAff(id, sel, avecX) {
+  const opts = (avecX ? ['✕ Ne me concerne pas'] : []).concat((S.reg.codes || []), [...S.aff.values()].filter(a => !estCode(a.num)).sort((a, b) => b.num.localeCompare(a.num)).map(a => libAff(a.num)));
+  return `<input id="${id}" list="${id}-l" autocomplete="off" placeholder="ex. 210, CH0210, ONERA, Interne" value="${esc(sel ? (sel === 'x' ? '✕ Ne me concerne pas' : libAff(sel)) : '')}"><datalist id="${id}-l">${opts.map(o => `<option value="${esc(o)}"></option>`).join('')}</datalist><div class="note" id="${id}-v"></div>`;
+}
+function lireAff(v) {
+  v = String(v || '').trim(); if (!v) return '';
+  if (/^✕/.test(v)) return 'x';
+  let m = /^(?:CH)?\s*0*(\d{1,4})\b/i.exec(v);
+  if (m) { const n = 'CH' + m[1].padStart(4, '0'); return S.aff.has(n) ? n : null; }
+  const nv = norm(v);
+  for (const c of (S.reg.codes || [])) if (norm(c) === nv) return c;
+  const t = [...S.aff.values()].filter(a => norm(a.num + ' ' + a.nom + ' ' + a.client).includes(nv));
+  return t.length === 1 ? t[0].num : (t.find(a => norm(libAff(a.num)) === nv) || {}).num || null;
+}
+function suivreAff(id) {
+  const i = $('#' + id), o = $('#' + id + '-v');
+  i.oninput = () => { const a = lireAff(i.value); o.textContent = !i.value.trim() ? '' : a === null ? 'Affaire non trouvée' : a === 'x' ? 'Ne me concerne pas' : '→ ' + libAff(a); o.style.color = a === null ? '#C0392B' : '#3D5E0A'; };
+  i.onfocus = () => i.select();
 }
 function fenetreAjout() {
   const jours = JOURS.map((j, i) => `<option value="${iso(addD(S.lundi, i))}" ${i === S.jourVis ? 'selected' : ''}>${j} ${dFr(addD(S.lundi, i))}</option>`).join('');
   $('#modal').innerHTML = `<div class="boite"><h2>Ajouter des heures</h2>
     <label for="f-d">Jour</label><select id="f-d">${jours}</select>
-    <label for="f-aff">Affaire</label><select id="f-aff">${optionsAff('', false)}</select>
+    <label for="f-aff">Affaire (n°, nom, client ou code)</label>${champAff('f-aff', '', false)}
     <label for="f-h">Heures</label><input id="f-h" type="number" min="0.5" max="12" step="0.5" value="1" inputmode="decimal">
     <label for="f-mis">Type de mission (facultatif)</label><select id="f-mis">${optionsMis('')}</select>
     <label for="f-com">Commentaire</label><input id="f-com" type="text" placeholder="ex. calculs CTA">
     <div class="bas"><button class="btn s" data-a="fermer">Annuler</button><button class="btn p s" id="f-ok">Ajouter</button></div></div>`;
-  $('#modal').hidden = false;
+  $('#modal').hidden = false; suivreAff('f-aff'); $('#f-aff').focus();
   $('#f-ok').onclick = () => {
-    const aff = $('#f-aff').value, h = Math.round(parseFloat(String($('#f-h').value).replace(',', '.')) * 2) / 2;
-    if (!aff) return toast("Choisis l'affaire"); if (!(h > 0)) return toast('Indique les heures');
+    const aff = lireAff($('#f-aff').value), h = Math.round(parseFloat(String($('#f-h').value).replace(',', '.')) * 2) / 2;
+    if (!aff || aff === 'x') return toast(aff === null ? "Affaire non trouvée : tape le n° (ex. 210) ou choisis dans la liste" : "Choisis l'affaire"); if (!(h > 0)) return toast('Indique les heures');
     semData().man.push({ id: uid(), d: $('#f-d').value, aff, h, mis: $('#f-mis').value, com: $('#f-com').value.trim() });
     S.jourVis = Math.max(0, JOURS.findIndex((j, i) => iso(addD(S.lundi, i)) === $('#f-d').value));
     fermerModal(); majInstantane(true); vueSemaine();
