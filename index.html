@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feuille d'heures SIA</title>
+<meta name="theme-color" content="#004F9F">
+<link rel="icon" href="logo-sia.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Michroma&family=Open+Sans:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="bandeau">
+  <div class="logo"><img src="logo-sia.png" alt="SIA – Science et Ingénierie de l'air"></div>
+  <h1>Feuille d'heures SIA</h1>
+  <nav id="nav"></nav>
+  <div class="moi" id="moi"></div>
+</header>
+<main id="app"><div class="vide">Chargement…</div></main>
+<div id="modal" class="modal" hidden></div>
+<div id="toast" class="toast" hidden></div>
+<script src="msal-browser.min.js"></script>
+<script src="exceljs.min.js"></script>
+<script src="donnees.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
