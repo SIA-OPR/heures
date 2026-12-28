@@ -6,7 +6,7 @@
 const CFG = {
   clientId: '22e9522c-91ea-4acc-a6f5-cbdc12d2ec32', tenant: '4668ca49-87a6-4c6e-86df-06edd8b9847d',
   host: 'sia91.sharepoint.com', sitePath: '/sites/SIA', libraryUrl: '/Documents%20partages',
-  folder: "12-Outils de travail/-Feuille d'heures", annee: 2027, version: '1.0'
+  folder: "12-Outils de travail/-Feuille d'heures", annee: 2027, version: '1.0.2'
 };
 const SC_FILES = ['Files.ReadWrite.All', 'Sites.Read.All', 'User.Read'];
 const SC_CAL = ['Calendars.Read'];
@@ -72,9 +72,16 @@ async function boot() {
 async function jeton(scopes, interactif) {
   try { return (await S.msal.acquireTokenSilent({ scopes, account: S.account })).accessToken; }
   catch (e) {
-    if (interactif && e && (e.name === 'InteractionRequiredAuthError' || /interaction_required|consent_required|login_required/.test(e.errorCode || ''))) {
+    /* jeton silencieux impossible (consentement, session expirée, iframe bloquée « monitor_window_timeout ») : on passe par la page Microsoft, une fois par minute au plus */
+    const k = 'heures-redir-' + scopes[0], der = +sessionStorage.getItem(k) || 0;
+    /* agenda : la page Microsoft n'est proposée qu'une seule fois d'office ; ensuite seulement par le bouton « Réessayer » */
+    if (scopes === SC_CAL && localStorage.getItem('heures-cal-tente')) throw e;
+    if (scopes === SC_CAL) localStorage.setItem('heures-cal-tente', '1');
+    if (interactif && navigator.onLine && Date.now() - der > 60000) {
+      sessionStorage.setItem(k, Date.now());
       if (scopes === SC_CAL) localStorage.setItem('heures-cal-demande', '1');
       await S.msal.acquireTokenRedirect({ scopes, account: S.account });
+      await new Promise(() => { });
     }
     throw e;
   }
@@ -257,8 +264,8 @@ function semData() { const k = iso(S.lundi); return S.data.sem[k] || (S.data.sem
 async function chargerSemaine() {
   S.chargement = true; rendu('<div class="vide">Lecture de ton agenda Outlook…</div>');
   S.events = []; S.calErr = ''; S.calKO = false;
-  try { S.events = await lireAgenda(S.lundi); localStorage.removeItem('heures-cal-refus'); S.calErrRefus = null; }
-  catch (e) { console.warn(e); S.calKO = true; S.calErr = S.calErrRefus ? "L'agenda Outlook n'est pas accessible : l'autorisation « lire ton agenda » a été refusée. Préviens MVR. Tu peux ajouter tes heures à la main." : "Agenda Outlook non lu (" + esc(e.message || e) + "). Tu peux ajouter tes heures à la main."; }
+  try { S.events = await lireAgenda(S.lundi); localStorage.removeItem('heures-cal-refus'); localStorage.removeItem('heures-cal-tente'); S.calErrRefus = null; }
+  catch (e) { console.warn(e); S.calKO = true; S.calErr = "Ton agenda Outlook n'est pas encore accessible (autorisation en attente de l'administrateur, ou refusée). Tu peux ajouter tes heures à la main. <button class='btn s' data-a='cal-retry'>Réessayer l'agenda</button>"; }
   S.chargement = false;
   majInstantane(false);
   afficher();
@@ -372,6 +379,7 @@ document.addEventListener('click', async ev => {
   if (a === 'ajout') return fenetreAjout();
   if (a === 'valider') { majInstantane(false); if (sem.nTodo) { if (!confirm(sem.nTodo + ' rendez-vous sans affaire ne seront pas comptés. Valider quand même ?')) return; } sem.val = { at: new Date().toISOString() }; majInstantane(true); toast('Semaine ' + semIso(S.lundi) + ' validée : ' + fh(sem.tot)); return vueSemaine(); }
   if (a === 'export') return exporterExcel();
+  if (a === 'cal-retry') { localStorage.removeItem('heures-cal-tente'); localStorage.removeItem('heures-cal-refus'); sessionStorage.removeItem('heures-redir-' + SC_CAL[0]); localStorage.setItem('heures-cal-demande', '1'); return S.msal.acquireTokenRedirect({ scopes: SC_CAL, account: S.account }); }
   if (a === 'eq-sem') { S.eqLundi = addD(S.eqLundi, +b.dataset.d); S.equipe = null; return vueEquipe(); }
   if (a === 'reg-save') return sauverReglages();
   if (a === 'fermer') return fermerModal();
