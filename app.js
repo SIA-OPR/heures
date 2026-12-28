@@ -6,7 +6,7 @@
 const CFG = {
   clientId: '22e9522c-91ea-4acc-a6f5-cbdc12d2ec32', tenant: '4668ca49-87a6-4c6e-86df-06edd8b9847d',
   host: 'sia91.sharepoint.com', sitePath: '/sites/SIA', libraryUrl: '/Documents%20partages',
-  folder: "12-Outils de travail/-Feuille d'heures", annee: 2027, version: '1.0.2'
+  folder: "12-Outils de travail/-Feuille d'heures", annee: 2027, version: '1.0.3'
 };
 const SC_FILES = ['Files.ReadWrite.All', 'Sites.Read.All', 'User.Read'];
 const SC_CAL = ['Calendars.Read'];
@@ -358,7 +358,7 @@ function vueSemaine() {
   }
   h += '</div>';
   if (masques.length) h += `<details class="masques"><summary>${masques.length} rendez-vous « ne me concerne pas » (non comptés)</summary>${masques.map(m => `<div style="padding:4px 0">${dFr(m.d)} · ${esc(m.titre)} <button class="lien" style="background:none;border:none;color:#004F9F;text-decoration:underline" data-a="remettre" data-id="${esc(m.id)}">remettre</button></div>`).join('')}</details>`;
-  h += `<div class="legende"><span><i style="background:#96C11F"></i>Vérifié</span><span><i style="background:#E9F4FB;border:1px solid #B5D3EA"></i>Rendez-vous Outlook</span><span><i style="background:#FFF3E3;border:1px solid #F5C98E"></i>Sans affaire : ne compte pas</span><span><i style="background:#EEF6DF;border:1px dashed #B9D77A"></i>Ajouté à la main</span><span><i style="background:#FCE9D2;border:1px solid #F2B66B"></i>Congé journée entière</span><span style="margin-left:auto">Rendez-vous Privé jamais affichés · rien n'est modifié dans Outlook</span></div>`;
+  h += `<div class="legende"><span><i style="background:#96C11F"></i>Vérifié</span><span><i style="background:#E9F4FB;border:1px solid #B5D3EA"></i>Rendez-vous Outlook</span><span><i style="background:#FFF3E3;border:1px solid #F5C98E"></i>Sans affaire : ne compte pas</span><span><i style="background:#EEF6DF;border:1px dashed #B9D77A"></i>Ajouté à la main</span><span><i style="background:#EEF1F4;border:1px solid #B8C2CC"></i>Congé / absence journée entière</span><span style="margin-left:auto">Rendez-vous Privé jamais affichés · rien n'est modifié dans Outlook</span></div>`;
   rendu(h);
 }
 
